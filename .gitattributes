@@ -1,0 +1,11 @@
+*.zip binary
+*.png binary
+*.ico binary
+*.md text eol=lf
+*.ps1 text eol=lf
+*.cs text eol=lf
+*.xaml text eol=lf
+*.rpy text eol=lf
+*.py text eol=lf
+*.manifest text eol=lf
+/third-party-notices/*.txt -text

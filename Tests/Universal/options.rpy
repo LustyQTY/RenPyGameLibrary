@@ -1,0 +1,13 @@
+define config.name = "Harbor Probe"
+define config.version = "1.9.0"
+define config.save_directory = "HarborProbe-1797654919"
+define gui.file_slot_cols = 3
+define gui.file_slot_rows = 2
+define config.developer = False
+define config.has_autosave = False
+define config.performance_test = False
+define config.gl2 = False
+define config.screen_width = 960
+define config.screen_height = 540
+define config.thumbnail_width = 480
+define config.thumbnail_height = 270

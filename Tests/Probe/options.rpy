@@ -1,0 +1,14 @@
+define config.name = "Engine Probe"
+define config.version = "1.5.0"
+define gui.file_slot_cols = 3
+define gui.file_slot_rows = 2
+define config.save_directory = "EngineProbe-1797654321"
+define config.developer = False
+define config.has_autosave = False
+define config.performance_test = False
+define config.gl2 = False
+define config.screen_width = 960
+define config.screen_height = 540
+define config.thumbnail_width = 480
+define config.thumbnail_height = 270
+define config.pause_after_rollback = True

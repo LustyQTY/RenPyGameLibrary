@@ -1,0 +1,26 @@
+# Local preferences, backups and saves
+Data/
+*.save
+persistent
+persistent.*
+settings.json
+*.bak
+
+# Builds, SDKs and test output
+*.exe
+*.pdb
+*.log
+*.tmp
+*.pyc
+*.rpyc
+*.rpa
+*.zip
+!GuideDependencies/PdfReader.zip
+bin/
+obj/
+artifacts/
+renpy-*-sdk/
+.vs/
+.vscode/
+Thumbs.db
+.DS_Store
