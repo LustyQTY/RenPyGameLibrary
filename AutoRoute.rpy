@@ -109,7 +109,7 @@ init 1500 python hide:
                     return engine.translation.translate_string(text,language="schinese") or text
                 except Exception:
                     return text
-            if guided:
+            if guided and kind!="chapter":
                 more=extra.get("aliases",[])
                 extra["aliases"]=[guide.aliases(c,more[i] if i<len(more) else []) for i,c in enumerate(captions)]
                 extra["questions"]=guide.aliases(question or ctx["previous"],extra.pop("variants",[]))
@@ -117,11 +117,17 @@ init 1500 python hide:
             output("request%d.json"%seq[0],dict(kind=kind,options=captions,reasons=reasons,pick=pick,
                 question=display(question or ctx["previous"]), number=ctx["count"], at=location(),**extra))
             path = os.path.join(root,"answer%d.json"%seq[0])
+            waiting_since=time.time()
             while not os.path.exists(path):
                 time.sleep(.015 if guided else .06)
             with io.open(path,encoding="utf-8") as f:
                 response=json.load(f)
             last_step[0]=time.time()
+            # Waiting for a human answer is a real interaction. Resume with
+            # Ren'Py's normal watchdog budget; do not change route loop caps.
+            if not response.get("guided") or last_step[0]-waiting_since>=1.0:
+                reset=getattr(api,"not_infinite_loop",None)
+                if reset:reset(10)
             if response.get("takeover"):
                 handoff(response.get("hint") or u"请直接在游戏里操作，完成后点击「继续自动跑」。")
                 return None
@@ -152,7 +158,7 @@ init 1500 python hide:
                 handoff(u"请阅读游戏提示并自行确认。")
                 return original(items,*args,**kwargs)
             elif guided or (len(pairs)>1 and (result["ask"] or plan["each"])):
-                answer=ask("menu",captions,result["reasons"],i,question)
+                answer=ask("menu",captions,result["reasons"],i,question,suggested=result.get("suggested",False))
                 if answer is None: return original(items,*args,**kwargs)
                 i=int(answer)
             else:
@@ -310,7 +316,7 @@ init 1500 python hide:
         # that exact action and a hit-test lands on the enabled button.
         def visible_buttons(screen,allowed):
             view=api.get_screen(screen)
-            if view is None or not allowed: return []
+            if view is None: return []
             widgets=set()
             view.visit_all(lambda w: widgets.add(id(w)))
             result=[]
@@ -319,7 +325,20 @@ init 1500 python hide:
                 if id(widget) not in widgets or not isinstance(widget,engine.display.behavior.Button): continue
                 action=getattr(widget,"clicked",None)
                 if action is None or action is not getattr(widget,"action",None) or getattr(widget,"locked",False): continue
-                if getattr(widget,"hovered",None) or getattr(widget,"unhovered",None): continue
+                hover=getattr(widget,"hovered",None) or getattr(widget,"unhovered",None)
+                compound=isinstance(action,(native.list,native.tuple))
+                if hover or compound:
+                    # A map can mix plain exits with hotspots whose actions also
+                    # play sound or set state. Never present only the exit, and
+                    # never split or run chained actions outside the game.
+                    actions=action if compound else (action,)
+                    if native.any(type(a) in (store.Jump,store.Return) for a in actions) and focus.x is not None and focus.w and focus.h:
+                        try:
+                            hit=engine.display.render.focus_at_point(int(focus.x+focus.w/2),int(focus.y+focus.h/2))
+                        except engine.display.layout.IgnoreLayers:
+                            continue
+                        if hit is not None and hit.widget is widget: return None
+                    continue
                 if type(action) is store.Return:
                     name,value="Return",action.value
                 elif type(action) is store.Jump:
@@ -371,11 +390,18 @@ init 1500 python hide:
                 elapsed=time.time()-start
                 if elapsed<.2: return
                 buttons=visible_buttons(called,declared)
+                if buttons is None:
+                    handoff(u"部分按钮带有额外操作，请在游戏内查看全部选项并选择。")
+                    return
                 if not buttons:
                     if elapsed>3: handoff(u"请在游戏窗口中操作当前界面（%s）。"%called[:80])
                     return
                 for s,allowed in overlays:
-                    buttons.extend(visible_buttons(s,allowed))
+                    extra=visible_buttons(s,allowed)
+                    if extra is None:
+                        handoff(u"部分按钮带有额外操作，请在游戏内查看全部选项并选择。")
+                        return
+                    buttons.extend(extra)
                 options,captions,reasons=[],[],[]
                 for key,caption in buttons:
                     if key in options: continue
@@ -474,9 +500,28 @@ init 1500 python hide:
                 cursor = cursor.next
             return None
 
+        def finish(stop,chapter=None):
+            engine.config.skipping=None
+            engine.game.log.begin(force=True)
+            api.pause(.18,hard=True,checkpoint=False)
+            api.take_screenshot()
+            api.save(plan["slot"],plan["title"])
+            earned,count=None,0
+            try:
+                if hasattr(engine,"_library_earned"): earned,count=engine._library_earned()
+            except Exception:
+                pass
+            output("end.json",dict(at=location(),earned=earned,earnedCount=count,name=ctx["last"],local=local,custom=custom,count=ctx["count"],auto=ctx["auto"],
+                 saveId=engine.config.save_directory or "",version=engine.config.version or "",stop=stop,chapter=chapter))
+            api.quit()
+
         def step(kind):
             last_step[0]=time.time()
             cur=node()
+            if (plan.get("chapters") and "chapter_check" not in ctx and not manual["active"]
+                and not getattr(engine.game.context(),"init_phase",False)):
+                ctx["chapter"],ctx["chapter_check"]=engine._library_chapters(ask,fail,plan)
+                last_step[0]=time.time()
             if kind in ("show screen","hide screen"):
                 tag=re.match(r"\s*(?:show|hide)\s+screen\s+([\w.]+)",getattr(cur,"line",""))
                 if tag:
@@ -484,6 +529,18 @@ init 1500 python hide:
                     (check_overlays.add if kind=="show screen" else check_overlays.discard)(tag.group(1))
             if not ctx["start"] and cur.name=="splashscreen": check_intro()
             after_confirmation=ctx.pop("confirmation",False) if kind=="say" and primary() else False
+            if "chapter_check" in ctx and (primary() or cur.name=="start"):
+                at_end=False
+                if kind=="say":
+                    try: at_end=terminal(cur)
+                    except Exception: pass
+                if ctx["chapter_check"](cur,kind,at_end):
+                    if after_confirmation: fail(u"无法确认章末位置，未生成存档。")
+                    if manual["active"]:
+                        manual.pop("overlay",None)
+                        while not requested(): original_pause(.12,hard=True,checkpoint=False)
+                        resume()
+                    return finish("chapter",ctx["chapter"])
             if manual["active"]:
                 if not ctx["start"] and cur.name=="start": ctx["start"]=True
                 if not primary(): return
@@ -545,6 +602,7 @@ init 1500 python hide:
                     return
                 pending[0]=(cur.name,match.group(1))
             if kind == "return" and not engine.game.context().return_stack:
+                if plan.get("chapters"): fail(u"路线已结束，无法确认指定章节的结束位置。")
                 fail(u"已返回主菜单，但没有找到可确认的结尾对白。")
             if kind != "say": return
             ctx["previous"] = (getattr(cur,"what","") or "")[:270]
@@ -555,16 +613,8 @@ init 1500 python hide:
             if not stop: return
             if after_confirmation:
                 fail(u"游戏在确认提示后直接结束，未生成剧情存档。")
-            engine.config.skipping=None
-            # Fast skip may have passed thousands of statements since the last interaction.
-            # Anchor the native rollback log here, before the final line is displayed.
-            engine.game.log.begin(force=True)
-            api.pause(.18,hard=True,checkpoint=False)
-            api.take_screenshot()
-            api.save(plan["slot"],plan["title"])
-            output("end.json",dict(at=location(),name=ctx["last"],local=local,custom=custom,count=ctx["count"],auto=ctx["auto"],
-                 saveId=engine.config.save_directory or "",version=engine.config.version or "",stop=stop))
-            api.quit()
+            if plan.get("chapters"): fail(u"未能确认所选章节，未生成存档。")
+            finish(stop)
 
         if guided:
             guide=engine._library_guide(ask,handoff,primary,manual,ctx,protected)

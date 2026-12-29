@@ -13,6 +13,8 @@ namespace SaveManager
         internal string Player = "", Ending;
         internal bool Spare = true, PriorFight, Focus, Bold;
         internal bool Generic, Each;
+        internal int Chapter;
+        internal Func<string[],int> PickChapter;
         internal GuidePlan Guide;
         internal GuideSession GuideCursor;
         internal Func<RoutePrompt,string> Ask;
@@ -57,14 +59,17 @@ namespace SaveManager
             string player = (route.Player ?? "").Trim();
             if (player.Length > 20 || player.Any(c => char.IsControl(c) || "{}[]".Contains(c)))
                 throw new ArgumentException("请检查主角姓名。");
-            string ending = route.Ending;
+            if (route.Chapter < 0 || route.Chapter > 2)
+                throw new ArgumentException("该版本只有两章，请重新选择结束位置。");
+            bool first = route.Chapter == 1;
+            string ending = first ? null : route.Ending;
             string outcome = ending == "negotiate" ? "谈判" : ending == "leave" ? "撤离" : ending == "fight" ? "战斗" : null;
-            if (outcome == null) throw new ArgumentException("请先选择结尾分支。");
+            if (!first && outcome == null) throw new ArgumentException("请先选择结尾分支。");
             if (ending == "negotiate" && route.PriorFight) throw new ArgumentException("第一季曾对抗雅典娜，无法谈判。");
-            title = "S2 · Chapter 2a · " + outcome;
+            title = first ? "S2 · 第 1 章末" : "S2 · Chapter 2a · " + outcome;
             label = title + " · " + (player == "" ? "Zycris" : player) + " · " +
-                (route.PriorFight ? "曾对抗" : "曾离开") + " / " + (route.Spare ? "放过" : "击杀") +
-                " / " + (route.Focus ? "集中" : "均衡") + " / " + (route.Bold ? "强势" : "温和");
+                (route.PriorFight ? "曾对抗" : "曾离开") + " / " + (route.Spare ? "放过" : "击杀");
+            if (!first) label += " / " + (route.Focus ? "集中" : "均衡") + " / " + (route.Bold ? "强势" : "温和");
 
             var choices = new Dictionary<string,int[]>();
             void Menu(int line,int choice,int count = 2) => choices.Add("script.rpy:"+line,new[] {choice,count});
@@ -81,14 +86,19 @@ namespace SaveManager
             Next(4308,route.Bold ? 1 : 2); Next(4828,1); Next(6040,1); Next(6280,2);
 
             StrayAnalysis.Validate(folder,choices);
+            // Validate the whole pinned build, but only require choices reached before the selected stop.
+            if (first) choices = choices.Where(p => p.Key.StartsWith("script.rpy:",StringComparison.Ordinal))
+                .ToDictionary(p => p.Key,p => p.Value);
             // Read-only expectations. These are checked both before saving and after native reload.
-            var stats = new {
+            object stats = first ? new {
+                chapter = 13, against_athena = route.PriorFight ? 11 : 9, killed_specter = route.Spare ? 0 : 1
+            } : new {
                 chapter = 14, against_athena = (route.PriorFight ? 11 : 9) + (ending == "fight" ? 3 : ending == "leave" ? -2 : -1),
                 mercury_ch14_met = ending == "fight" ? -1 : 3, killed_specter = route.Spare ? 0 : 1,
                 tr_lst = route.Focus ? 47 : 49, cndy_lst = 42, cnt_lst = route.Focus ? 18 : 16,
                 edged_cndy = 1, vns_kinky = route.Bold ? 11 : 9, hly_lst = 24
             };
-            return new JavaScriptSerializer().Serialize(new { choices, ending, player, slot, title, stats });
+            return new JavaScriptSerializer().Serialize(new { choices, ending, player, slot, title, stats, first });
         }
     }
 }

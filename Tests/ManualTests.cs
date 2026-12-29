@@ -67,13 +67,13 @@ namespace SaveManager
                 }
             };
             var saved=RouteEngine.Generate(launch,settings,archive,"1-1",s=>{if(!s.Contains("%"))Console.WriteLine(s);},stop.Token);
-            Expect(opened==6 && closed==6 && asked==3,"Expected six handoffs and three questions.");
+            Expect(opened==7 && closed==7 && asked==3,"Expected seven handoffs and three questions.");
             var file=archive.Open(saved,saved.Parts.Single()).Files.Single().Value;
             using var zip=ZipFile.OpenRead(file.Path);
             using var reader=new StreamReader(zip.GetEntry("json").Open());
             var json=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
             var state=((IEnumerable)json["manual_probe"]).Cast<object>().ToArray();
-            Expect(((IEnumerable)state[0]).Cast<object>().SequenceEqual(new object[]{"challenge","lantern","native","go","signal","east"}) &&
+            Expect(((IEnumerable)state[0]).Cast<object>().SequenceEqual(new object[]{"challenge","lantern","native","go","signal","deck","east"}) &&
                 (int)state[1]==3 && file.HasPreview,"Wrong state after native interactions.");
             Console.WriteLine("Timed game, native input, user takeover, delayed resume, automatic gain, chosen branch and verified reload passed.");
         }

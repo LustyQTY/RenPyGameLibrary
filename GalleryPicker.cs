@@ -9,7 +9,8 @@ namespace SaveManager
 {
     partial class Manager
     {
-        private Popup GalleryPicker(GalleryReport report, string[] paths, Action<GallerySelection> accept)
+        private Popup GalleryPicker(GalleryReport report, string[] paths, Action<GallerySelection> accept,
+            GalleryRoute[] routes = null)
         {
             var entries = (report.entries ?? Array.Empty<GalleryEntry>())
                 .Where(e => e?.fields != null && e.fields.Length > 0).ToArray();
@@ -52,13 +53,13 @@ namespace SaveManager
             clearSearch.ToolTip = "清空搜索";
             input.Children.Add(clearSearch);
             In(bar, 0, input);
-            tools.Children.Add(Space(bar, t:12));
             var count = Text("", 14, Accent, true);
             p.Bottom.Children.Add(Space(count, r:8));
 
             // Filtering never changes a selection. The count includes hidden matches.
             var checks = new Dictionary<GalleryEntry, CheckBox>();
             var groups = new List<Action>();
+            bool fromRoute = false;
             var noMatch = Paragraph("没有找到匹配的项目，请换个名称或清空搜索。");
             Button all=null, clear=null, lockButton=null, unlock=null;
             UIElement actions=null;
@@ -72,10 +73,46 @@ namespace SaveManager
             unlock = Button("解锁所选", () => Review(false), "Primary");
             actions = Row(cancel, Space(lockButton, l:8), Space(unlock, l:8));
 
+            if (routes?.Length > 0)
+            {
+                var row = Columns(-1, 142);
+                var source = new ComboBox { Name = "GalleryRouteSource", Height = 36, MaxDropDownHeight = 260, FontSize = 13 };
+                System.Windows.Automation.AutomationProperties.SetName(source, "已收藏的路线档");
+                source.Items.Add(new ComboBoxItem { Content = "选择路线档，仅勾选本次触发且尚未解锁的项目", IsEnabled = false });
+                foreach (var route in routes)
+                    source.Items.Add(new ComboBoxItem { Content = route.Caption, ToolTip = route.Caption, Tag = route });
+                source.SelectedIndex = 0;
+                GalleryRoute Current() => (source.SelectedItem as ComboBoxItem)?.Tag as GalleryRoute;
+                var apply = Button("按路线勾选", () => {
+                    var route = Current();
+                    if (route == null || route.Pending.Length == 0) return;
+                    search.Clear();
+                    foreach (var check in checks.Values) check.IsChecked = false;
+                    foreach (var entry in route.Pending) checks[entry].IsChecked = true;
+                    fromRoute = true;
+                    Refresh();
+                    p.Scroll.ScrollToTop();
+                });
+                apply.IsEnabled = false;
+                apply.ToolTip = "替换当前勾选并清空搜索。点击「解锁所选」后仍需核对并确认。";
+                source.SelectionChanged += (_,__) => {
+                    // Do not show the old route's checks under a different
+                    // route name. Keep manual edits until the user applies.
+                    if (fromRoute) Set(entries, false);
+                    apply.IsEnabled = Current()?.Pending.Length > 0;
+                    source.ToolTip = Current()?.Caption;
+                };
+                In(row, 0, source);
+                In(row, 1, Space(apply, l:10));
+                tools.Children.Add(Space(row, t:10));
+            }
+            tools.Children.Add(Space(bar, t:12));
+
             bool Selected(GalleryEntry e) => checks[e].IsChecked == true;
             bool Visible(GalleryEntry e) => checks[e].Visibility == Visibility.Visible;
             void Set(IEnumerable<GalleryEntry> items, bool value)
             {
+                fromRoute = false;
                 foreach (var entry in items) checks[entry].IsChecked = value;
                 Refresh();
             }
@@ -87,7 +124,7 @@ namespace SaveManager
                 count.Text = $"已选 {chosen.Length} 项" + (hidden == 0 ? "" : $"   ·   其中 {hidden} 项在筛选外");
                 all.IsEnabled = entries.Any(e => Visible(e) && !Selected(e));
                 clear.IsEnabled = chosen.Length > 0;
-                lockButton.IsEnabled = chosen.Any(e => opened[e] > 0);
+                lockButton.IsEnabled = !fromRoute && chosen.Any(e => opened[e] > 0);
                 unlock.IsEnabled = chosen.Any(e => !IsOpen(e));
             }
             void Filter()
@@ -147,7 +184,7 @@ namespace SaveManager
                         ToolTip = Name(e) + "\n" + string.Join("\n", e.fields)
                     };
                     System.Windows.Automation.AutomationProperties.SetName(check, Name(e) + "，" + state);
-                    check.Click += (_,__) => Refresh();
+                    check.Click += (_,__) => { fromRoute = false; Refresh(); };
                     checks.Add(e, check);
                     panel.Children.Add(Space(check, l:4));
                 }

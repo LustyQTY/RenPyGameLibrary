@@ -79,18 +79,25 @@ namespace SaveManager
     public sealed class Game
     {
         public string Key, Name;
+        public int Season;
+        public string PreferenceKey => Season == 0 ? Key : Key + "|season=" + Season;
+        public string SeriesTitle;
+        // At least one side must still refer to this season after a rescan or a manual comparison.
+        internal bool Owns(Shelf s) => s != null && (Season == 0 ? Library.IgnoreCase.Equals(s.Key,Key) :
+            Shelves.Any(row => row.Where.GameRoot != null &&
+                (Library.IgnoreCase.Equals(row.Path,s.Path) || Library.IgnoreCase.Equals(row.Mirror?.Path,s.Path))));
         public List<Shelf> Shelves;
         public int Count, Differences;
         public DateTime Last;
         public Shelf First => Shelves[0];
-        public Shelf Second => Shelves.Skip(1).FirstOrDefault();
+        public Shelf Second => Season > 0 ? null : Shelves.Skip(1).FirstOrDefault();
     }
 
     public static class Library
     {
         public static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
         static string Canon(string s) => Regex.Replace(s ?? "", @"[^\p{L}\p{Nd}]", "").ToLowerInvariant();
-        static string Pretty(string s)
+        internal static string Pretty(string s)
         {
             s = Regex.Replace(s.Replace('_',' '), @"(?<=[a-z])(?=[A-Z])", " ");
             return Regex.Replace(s, @"\s+", " ").Trim();

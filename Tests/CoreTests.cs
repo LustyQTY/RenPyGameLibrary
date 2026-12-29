@@ -12,6 +12,52 @@ namespace SaveManager
         {
             if (!result) throw new Exception(what);
         }
+
+        static void CheckSeasons(string root, SaveEntry sample)
+        {
+            const string id = "HarborLights-1234567890";
+            Location Install(string folder, string title, string exe, string saveId)
+            {
+                string path = Path.Combine(root,folder);
+                return new Location { GameRoot=path, Path=Path.Combine(path,"game","saves"), GameTitle=title,
+                    SaveId=saveId, Launchers=new[] { Path.Combine(path,exe) } };
+            }
+            var app = new Location { IsAppData=true, Path=Path.Combine(root,"AppData",id), SaveId=id, GameTitle="HarborLights" };
+            var one = Install("HarborLights-S1-20261226","HarborLights","HarborLights.exe",null);
+            var two = Install("HarborLights-S2E2-20261224","Harbor Lights Season 2","HarborLightsSeason2.exe",id);
+            foreach (var loc in new[] { app,two })
+                File.Copy(sample.Path,Path.Combine(Directory.CreateDirectory(loc.Path).FullName,"1-1-LT1.save"));
+
+            var groups = Library.Read(new[] { two,app,one },null,CancellationToken.None,null);
+            var shared = groups.Single().First;
+            var rows = SeasonViews.Expand(groups);
+            var first = rows.Single(g => g.Season == 1);
+            var second = rows.Single(g => g.Season == 2);
+            Check(rows.Count == 2 && first.PreferenceKey != second.PreferenceKey && first.Name != second.Name,
+                "each season needs a distinct entry and preferences");
+            Check(first.Count == 0 && second.Count == 1 && first.First.Where == one && second.First.Where == two &&
+                rows.All(g => g.Second == null), "another season's saves must not appear in an empty season");
+            Check(shared.Where == app && rows.All(g => g.Key == id && g.Shelves.Contains(shared) &&
+                g.Shelves.All(s => s.Key == id)) && one.SaveId == null, "keep one AppData shelf and preserve inferred IDs");
+            foreach (var row in rows)
+                Check(GameLaunch.Choices(row.Shelves).Single().Exe == (row == first ? one : two).Launchers.Single(),
+                    "a season must offer only its own launcher");
+            var roots = GameActivity.AffectedRoots(rows.SelectMany(g => g.Shelves).Distinct(),new[] { app.Path });
+            Check(new HashSet<string>(roots).SetEquals(new[] { one.GameRoot,two.GameRoot }),
+                "shared saves must protect both installations");
+
+            var original = Install("HarborLights-pc","HarborLights","HarborLights.exe",null);
+            var plain = SeasonViews.Expand(Library.Read(new[] {original,app,two},null,CancellationToken.None,null));
+            Check(plain.Count==2 && plain[0].Season==1 && plain[0].First.Where==original,
+                "a plain title can precede its explicit Season 2");
+            var versions = new[] { Install("HarborLights-1.0-pc","Harbor Lights","HarborLights.exe",id),
+                Install("HarborLights-2.0-pc","Harbor Lights","HarborLights.exe",id),
+                Install("HarborLights-3.0-pc","Harbor Lights","HarborLights.exe","Other-1234567890") };
+            var normal = SeasonViews.Expand(Library.Read(versions,null,CancellationToken.None,null));
+            Check(normal.Count == 2 && normal.All(g => g.Season == 0 && g.PreferenceKey == g.Key) &&
+                normal.Single(g => g.Key == id).Shelves.Count == 2, "ordinary versions group by save ID, not by title");
+        }
+
         public static void Run(string tempRoot)
         {
             var artificial = new Shelf();
@@ -52,6 +98,7 @@ namespace SaveManager
             Check(list.Count == 4 && g.Count == 12 && g.Shelves.Count == 2,"grouping");
             var loose = Directory.CreateDirectory(Path.Combine(tempRoot,"loose")).FullName;
             var sample = a.Files.First();
+            CheckSeasons(Path.Combine(tempRoot,"Seasons"),sample.Value);
             File.Copy(sample.Value.Path, Path.Combine(loose,sample.Key));
             var separate = Library.Read(new[] { a.Where, new Location {Path=loose,GameTitle="mixed"} },
                 Path.GetDirectoryName(a.Path),CancellationToken.None,null);

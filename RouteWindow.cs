@@ -104,6 +104,9 @@ namespace SaveManager
             result.Children.Add(picture);
             result.Children.Add(Space(Paragraph($"游戏进度未改动。现在关闭也可以，稍后可在「收藏与快照」中找到手动档 {slot}。",Ink),t:12));
             result.Children.Add(Space(Paragraph("想在游戏里继续？点「写入游戏档位」选择空位或替换旧档。写入前会先备份，首次读档时游戏可能提示确认来源。"),t:5));
+            result.Children.Add(Space(Paragraph(part.GalleryFields?.Length>0 ?
+                "写入档位只保存剧情。要同步本次触发的项目，请退出游戏后到「管理画廊」分析，再点「按路线勾选」。" :
+                "写入档位只保存剧情，画廊进度请在「管理画廊」中单独处理。",Muted),t:5));
             p.List.Children.Clear();
             p.List.Children.Add(Space(Surface(result,16),r:5));
             p.Scroll.ScrollToTop();
@@ -121,7 +124,7 @@ namespace SaveManager
 
         Popup RouteWindow(GameLaunch install,string slot)
         {
-            var p = RouteDialog("《流浪梦魇》第二季",StrayProfile.Version,"专用路线，存档点在片尾彩蛋末尾",800,770);
+            var p = RouteDialog("《流浪梦魇》第二季",StrayProfile.Version,"专用路线",800,800);
             T Named<T>(T control,string name) where T : FrameworkElement
             {
                 control.Name = name;
@@ -159,6 +162,16 @@ namespace SaveManager
 
             var form = new StackPanel();
             p.List.Children.Add(Space(form,r:5));
+            var target = Columns(130,-1,10,-1,10,-1);
+            KeyboardNavigation.SetTabNavigation(target,KeyboardNavigationMode.Once);
+            var gameEnd = Option("RouteEnd","StopAt","游戏结束",true);
+            var chapter1 = Option("RouteChapter1","StopAt","第 1 章末");
+            var chapter2 = Option("RouteChapter2","StopAt","第 2 章末");
+            In(target,0,Text("剧情终点",16,Ink,true));
+            In(target,1,gameEnd);
+            In(target,3,chapter1);
+            In(target,5,chapter2);
+            form.Children.Add(Space(Surface(target,14),b:12));
             var final = new StackPanel();
             final.Children.Add(Row(Text("与雅典娜对峙时，你会怎么做？",16,Ink,true),Space(Text("必选一项",13,Accent,true),l:10)));
             var negotiate = Option("RouteNegotiate","Finale","谈判");
@@ -178,7 +191,8 @@ namespace SaveManager
             Branch(2,leave,Paragraph("带金星离开，避免正面冲突。"));
             Branch(4,fight,Paragraph("正面迎战，默库里会死亡。",Warning));
             final.Children.Add(Space(ending,t:12));
-            form.Children.Add(Surface(final,16));
+            var finale = Surface(final,16);
+            form.Children.Add(finale);
 
             var options = new StackPanel();
             options.Children.Add(Row(Text("角色与路线偏好",16,Ink,true),Space(Text("可保留默认值",13,Muted),l:10)));
@@ -196,8 +210,10 @@ namespace SaveManager
             var bold = Option("RouteBold","Venus","强势");
             options.Children.Add(Space(Pair("第一季 · 雅典娜",Option("RoutePriorLeave","PriorAthena","当时离开",true),prior),t:9));
             options.Children.Add(Space(Pair("第一季 · 幽灵",spare,Option("RouteKill","Specter","击杀")),t:9));
-            options.Children.Add(Space(Pair("第二季 · 属性分配",Option("RouteBalanced","Points","托尔、森托利亚各 +2",true),focus),t:9));
-            options.Children.Add(Space(Pair("第二季 · 对待金星",Option("RouteGentle","Venus","温和",true),bold),t:9));
+            var later = new StackPanel();
+            later.Children.Add(Space(Pair("第二季 · 属性分配",Option("RouteBalanced","Points","托尔、森托利亚各 +2",true),focus),t:9));
+            later.Children.Add(Space(Pair("第二季 · 对待金星",Option("RouteGentle","Venus","温和",true),bold),t:9));
+            options.Children.Add(later);
             form.Children.Add(Space(Surface(options,16),t:12));
             RouteSource(form,install.Exe," 4 GB 空间");
 
@@ -214,6 +230,9 @@ namespace SaveManager
             void Validate()
             {
                 if (active != null) return;
+                bool first = chapter1.IsChecked==true;
+                finale.Visibility=later.Visibility=Show(!first);
+                finale.IsEnabled=later.IsEnabled=!first;
                 bool unavailable = prior.IsChecked == true;
                 if (unavailable) negotiate.IsChecked = false;
                 negotiate.IsEnabled = !unavailable;
@@ -222,13 +241,14 @@ namespace SaveManager
                 condition.Foreground = Paint(unavailable ? Warning : Muted);
                 bool invalid = player.Text.Length > player.MaxLength || player.Text.Any(c => char.IsControl(c) || "[]{}".IndexOf(c) >= 0);
                 bool selected = negotiate.IsChecked == true || leave.IsChecked == true || fight.IsChecked == true;
-                start.IsEnabled = selected && !invalid;
+                start.IsEnabled = (first || selected) && !invalid;
                 string route = negotiate.IsChecked == true ? "谈判" : leave.IsChecked == true ? "撤离" : "战斗";
                 StatusLine(invalid ? "姓名最多 20 字，不能包含方括号、花括号或控制字符。" :
+                    first ? $"第 1 章末   ·   收藏为手动档 {slot}，不会自动写入游戏" :
                     !selected ? (unavailable ? "第一季曾对抗雅典娜，请选「撤离」或「战斗」。" : "请先选择对峙分支。") :
                     $"{route}路线   ·   收藏为手动档 {slot}，不会自动写入游戏",invalid ? Danger : Muted);
             }
-            foreach (var option in new[] { negotiate,leave,fight,prior }) option.Checked += (_,__) => Validate();
+            foreach (var option in new[] { negotiate,leave,fight,prior,gameEnd,chapter1,chapter2 }) option.Checked += (_,__) => Validate();
             prior.Unchecked += (_,__) => Validate();
             player.TextChanged += (_,__) => Validate();
             Validate();
@@ -248,6 +268,7 @@ namespace SaveManager
                 Validate();
                 if (!start.IsEnabled) return;
                 var choices = new RouteChoices {
+                    Chapter = chapter1.IsChecked == true ? 1 : chapter2.IsChecked == true ? 2 : 0,
                     Player = player.Text.Trim(), Ending = negotiate.IsChecked == true ? "negotiate" :
                         leave.IsChecked == true ? "leave" : "fight",
                     PriorFight = prior.IsChecked == true, Spare = spare.IsChecked == true,

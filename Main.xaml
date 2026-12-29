@@ -537,7 +537,7 @@
                                             <TextBlock x:Name="GalleryLabel" Text="管理画廊" Margin="6,0,0,0"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button x:Name="Routes" Style="{StaticResource Plain}" Padding="7,7" AutomationProperties.Name="路线存档" ToolTip="路线存档&#x0a;选择分支，生成当前版本的结尾存档">
+                                    <Button x:Name="Routes" Style="{StaticResource Plain}" Padding="7,7" AutomationProperties.Name="路线存档" ToolTip="路线存档&#x0a;生成指定章末或当前路线的结尾存档">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Style="{StaticResource Icon}" Text="&#xE7C1;" FontSize="14" Margin="0"/>
                                             <TextBlock x:Name="RouteLabel" Text="路线存档" Margin="6,0,0,0"/>

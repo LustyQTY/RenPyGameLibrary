@@ -72,7 +72,7 @@ namespace SaveManager
 
         async Task<BitmapSource> ReadGameIcon(Game item)
         {
-            prefs.Launchers.TryGetValue(item.Key,out string saved);
+            string saved = SavedLauncher(item);
             var installs = item.Shelves.Where(s => s.Where.GameRoot != null && !s.IsSync && !s.IsSnapshot)
                 .SelectMany(s => s.Where.Launchers.DefaultIfEmpty().Select(exe => (Exe: exe, Root: s.Where.GameRoot)))
                 .OrderByDescending(x => x.Exe != null && Library.IgnoreCase.Equals(x.Exe,saved)).ToArray();
@@ -102,7 +102,7 @@ namespace SaveManager
         void ChooseGame(Game item)
         {
             if (item == null || !games.Contains(item) || writing || scanning != null) return;
-            prefs.Selected = item.Key;
+            prefs.Selected = item.PreferenceKey;
             Remember();
             Select(item);
         }
@@ -120,12 +120,13 @@ namespace SaveManager
             bool selectedVisible = false;
             foreach (var item in games)
             {
-                if ((item.Name + " " + item.Key + " " + string.Join(" ", item.Shelves.Select(s => s.Path)))
+                string season = item.Season > 0 ? $" S{item.Season} Season {item.Season} 第{item.Season}季 " : "";
+                if ((item.Name + season + " " + item.Key + " " + string.Join(" ", item.Shelves.Select(s => Library.Pretty(s.Title) + " " + s.Path)))
                     .IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 firstResult ??= item;
                 bool active = item == game;
                 selectedVisible |= active;
-                string initials = string.Concat(item.Name.Split(' ').Where(t => t.Length > 0).Take(2).Select(t => t[0])).ToUpperInvariant();
+                string initials = string.Concat((item.SeriesTitle ?? item.Name).Split(' ').Where(t => t.Length > 0).Take(2).Select(t => t[0])).ToUpperInvariant();
                 var label = Text(initials, 15, active ? Accent : "StatusText", true);
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 var avatar = Space(Box(label, active ? Paper : "NeutralFill", 9), r:10);
@@ -144,10 +145,13 @@ namespace SaveManager
                     DockPanel.SetDock(badge,Dock.Right);
                     line.Children.Add(badge);
                 }
-                line.Children.Add(Text(item.Name,14, active ? Accent : Ink,true));
+                string title = item.SeriesTitle ?? item.Name;
+                line.Children.Add(Text(title,14, active ? Accent : Ink,true));
                 words.Children.Add(line);
                 string installed = Launchable(item) ? "可启动" : "仅存档";
-                words.Children.Add(Space(Text($"{item.Count} 档  ·  {installed}",12, active ? "ActiveMuted" : Muted),t:4));
+                string info = item.Season > 0 ? $"{SeasonViews.Label(item.Season)} · {item.Count}档 · {installed}" :
+                    $"{item.Count} 档  ·  {installed}";
+                words.Children.Add(Space(Text(info,12, active ? "ActiveMuted" : Muted),t:4));
                 tile.Children.Add(words);
                 var control = Button(tile, () => ChooseGame(item), "Plain");
                 control.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -366,7 +370,8 @@ namespace SaveManager
                 panel.Children.Add(cards);
             }
             Txt("NoSlotText").Text = slots.Count == 0 ? (a?.Problem != null || b?.Problem != null ?
-                "存档目录读取不完整，请检查位置和访问权限。" : "所选位置还没有存档。在游戏中保存后，按 F5 刷新。") :
+                "存档目录读取不完整，请检查位置和访问权限。" : game?.Season > 0 && b == null ?
+                "本季游戏目录还没有存档。启动游戏保存后，按 F5 刷新。" : "所选位置还没有存档。在游戏中保存后，按 F5 刷新。") :
                 byType.Count == 0 ? "没有这类存档，可切回「所有类型」查看" :
                 tab == 1 && counts[1] == 0 ? "当前筛选范围内的存档已全部同步" : "没有符合筛选条件的存档";
             bool empty = !pages && tiles.Count == 0;

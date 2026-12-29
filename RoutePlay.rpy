@@ -12,6 +12,7 @@ init 999 python hide:
         marks = []
         final = plan["ending"]
         stats = plan["stats"]
+        first = plan["first"]
         active = [False]
         def location():
             filename, line = api.get_filename_line()
@@ -40,6 +41,21 @@ init 999 python hide:
                 fail("input")
             api.checkpoint(plan["player"])
             return plan["player"]
+        def finish():
+            # The first real interaction may re-enter the same say after a language change.
+            engine.config.skipping = None
+            values = {name: getattr(state, name, None) for name in stats}
+            report("end", values=values, total=len(marks))
+            if len(marks) != len(picks) or values != stats or state.mc_name != (plan["player"] or "Zycris"):
+                fail("check")
+            if first:
+                engine.game.log.begin(force=True)
+            api.pause(0.18, hard=True, checkpoint=False)
+            active[0] = False
+            api.take_screenshot()
+            api.save(plan["slot"], plan["title"])
+            report("saved")
+            api.quit()
         def step(kind):
             filename, line = location()
             if filename == "script.rpy" and line == 223:
@@ -50,6 +66,14 @@ init 999 python hide:
             engine.config.skipping = "fast"
             if filename == "script.rpy" and line == 363:
                 report("chapter1")
+            if first:
+                # End at the last dialogue, including the optional tag when enabled.
+                if filename == "script.rpy" and kind == "say" and (
+                        line == 4623 or (line == 4601 and getattr(state.persistent,"clean",1) != 0)):
+                    finish()
+                if filename == "chapter_2.rpy" or (filename == "script.rpy" and line == 4634):
+                    fail("past")
+                return
             if filename != "chapter_2.rpy":
                 return
             if line == 2:
@@ -69,18 +93,7 @@ init 999 python hide:
                 else:
                     fail("screen")
             if line == 7917 and kind == "say":
-                # The first real interaction may re-enter the same say after a language change.
-                engine.config.skipping = None
-                values = {name: getattr(state, name, None) for name in stats}
-                report("end", values=values, total=len(marks))
-                if len(marks) != len(picks) or values != stats or state.mc_name != (plan["player"] or "Zycris"):
-                    fail("check")
-                api.pause(0.18, hard=True, checkpoint=False)
-                active[0] = False
-                api.take_screenshot()
-                api.save(plan["slot"], plan["title"])
-                report("saved")
-                api.quit()
+                finish()
             if line >= 7933 and line < 7941:
                 fail("past")
         state.menu = select

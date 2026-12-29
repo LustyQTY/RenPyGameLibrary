@@ -2,12 +2,19 @@
 
 在 Windows 上集中管理 Ren’Py 游戏和本地存档。打开游戏就能对照两处进度，按截图找到想保留的分支，再把它放回指定页和格。
 
-**[下载 2.3 Windows 便携版](https://github.com/LustyQTY/RenPyGameLibrary/releases/download/v2.3/RenPyGameLibrary-v2.3-Windows.zip)**　·　[版本说明与校验值](https://github.com/LustyQTY/RenPyGameLibrary/releases/tag/v2.3)　·　[完整使用说明](使用说明.md)　·　[反馈问题](https://github.com/LustyQTY/RenPyGameLibrary/issues)
+**[下载 2.5.0 Windows 便携版](https://github.com/LustyQTY/RenPyGameLibrary/releases/download/v2.5.0/RenPyGameLibrary-v2.5.0-Windows.zip)**　·　[版本说明与校验值](https://github.com/LustyQTY/RenPyGameLibrary/releases/tag/v2.5.0)　·　[完整使用说明](使用说明.md)　·　[反馈问题](https://github.com/LustyQTY/RenPyGameLibrary/issues)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/Dark.png">
   <img alt="Ren’Py 游戏库主界面，按页显示手动存档，并标记两处存档的差异" src="docs/screenshots/Grouped.png" width="100%">
 </picture>
+
+## 2.5.0 更新
+
+- **按章生成存档**　想从第三章接着玩，可以在「剧情终点」选择「指定章节末尾」，读取章节后选择第二章。默认仍跑到当前路线结尾。
+- **无需攻略也能推荐**　当眼前的收益相同时，程序会继续查找跨章加分、延迟扣分、回放门槛和后续选项。不同选择各有回放时，可以按喜好选一条，再另跑一份保留另一条。
+- **只解锁走过的内容**　从新版路线收藏中核对本次触发的画廊项目，勾选后再写入。也可以继续单独管理画廊。
+- **分季管理**　改进同名游戏不同季的识别与启动器匹配，方便核对各季的存档位置。
 
 ## 第一次使用
 
@@ -34,9 +41,9 @@
 
 ## 路线存档与画廊
 
-- **生成路线档**　选择自动推荐、按攻略或每一步自己选。遇到互斥分支可自行决定，无法自动处理的谜题或小游戏可以手动接管。程序尝试在游戏副本中走到路线末尾，重启读档验证后再收藏，由你决定是否写入游戏。
+- **生成路线档**　选择自动推荐、按攻略或每一步自己选。自动推荐会优先避开提前结局，再比较可识别的画廊项目、人物属性和其他收益。遇到互斥分支可自行决定，无法自动处理的谜题或小游戏可以手动接管。默认从头跑到当前路线结尾，也可在「剧情终点」选择「指定章节末尾」，从游戏副本的脚本中读取可选章节。程序重启读档验证后再收藏，由你决定是否写入游戏。
 - **导入文字攻略**　支持粘贴文字，以及 TXT、Markdown、HTML、DOCX 和能提取文字的 PDF。先核对识别出的步骤。图片攻略暂不支持，可参考[攻略示例](攻略示例.txt)。
-- **管理画廊**　单独分析支持的画廊和回放项目，按项或分组解锁、回锁。普通存档同步不会复制 `persistent` 中的画廊状态。
+- **管理画廊**　单独分析支持的画廊和回放项目，按项或分组解锁、回锁。支持从新版通用路线收藏中勾选实际触发且尚未解锁的项目，确认后再写入。普通存档同步不会复制 `persistent` 中的画廊状态。
 
 这些功能取决于游戏实现，无法保证所有游戏都能找到最优路线、自动完成交互或识别全部画廊。路线和画廊功能会运行游戏代码，请只使用可信游戏，并预留一份游戏副本的空间。临时副本不提供安全隔离。
 
@@ -50,4 +57,4 @@
 
 - [构建与测试](docs/开发说明.md) · [PDF 组件及版本](GuideDependencies/README.md) · [第三方许可](third-party-notices/)
 - [提交问题](https://github.com/LustyQTY/RenPyGameLibrary/issues/new)时，请注明程序版本、Windows 版本、游戏及版本、操作步骤、预期和实际结果。截图请遮挡用户名、私人路径和敏感内容。
-- 当前公开 2.3 源码，项目暂未指定开源许可证。第三方组件保留各自的许可。
+- 当前公开 2.5.0 源码，项目暂未指定开源许可证。第三方组件保留各自的许可。

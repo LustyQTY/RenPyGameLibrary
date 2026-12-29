@@ -173,6 +173,8 @@ namespace SaveManager
                 $"\n新增 {items.Count-replace} 份，覆盖 {replace} 份。写入前会自动备份。\n\n";
             if (string.IsNullOrEmpty(a.Where.SaveId) || !Library.IgnoreCase.Equals(a.Where.SaveId,b.Where.SaveId))
                 note += $"无法核实目录标识相同。请确认「{a.Title}」和「{b.Title}」属于同一款游戏。\n";
+            if (game?.Season > 0 && !a.IsSnapshot)
+                note += "不同季可能共用系统存档，游戏标识相同也不能保证剧情兼容。\n";
             note += "跨版本存档可能无法读取。请先退出游戏，确认目录、版本及复制方向无误后再继续。";
             if (!Confirm(p.Win,a.IsSnapshot ? "确认将副本恢复到 B？" : "确认同步这些存档？",note)) return;
             p.Close();

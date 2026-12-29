@@ -220,6 +220,14 @@ namespace SaveManager
                 Require(NoEnding() && !start.IsEnabled && cancel.IsEnabled,"No implicit route ending");
                 Require(new[] { "PriorLeave","Spare","Balanced","Gentle" }.All(x => Choice(x).IsChecked == true),
                     "Route preference defaults");
+                Require(Choice("End").IsChecked==true,"Default route end");
+                Choice("Chapter1").IsChecked=true;
+                Require(start.IsEnabled && !fight.IsEnabled && !Choice("Focus").IsEnabled &&
+                    Choice("Spare").IsEnabled && Control<TextBlock>("Status").Text.Contains("第 1 章"),"No future choices for chapter 1");
+                Snap(p.Win,"route-first");
+                Choice("Chapter2").IsChecked=true;
+                Require(!start.IsEnabled && talk.IsEnabled && Choice("Focus").IsEnabled,"Chapter 2 requires a branch");
+                Choice("End").IsChecked=true;
                 talk.IsChecked = true;
                 Require(start.IsEnabled && player.Text == "" && player.MaxLength == 20,"Default route name");
                 foreach (string bad in new[] { "测试[角色]","主角{color}","错误\u0001",new string('甲',21) })
@@ -265,8 +273,26 @@ namespace SaveManager
                 var start=(Button)p.Win.FindName("AutoStart");
                 Require(smart.IsChecked==true && each.IsChecked==false && status.Text.Contains("自动推荐") &&
                     status.Text.Contains("2-1") && start.IsEnabled,"Default automatic route and archive slot");
+                var end=(RadioButton)p.Win.FindName("AutoEnd");
+                var chapter=(RadioButton)p.Win.FindName("AutoChapter");
+                Require(end.IsChecked==true && chapter.IsChecked==false,"Fresh generation should run to the end");
                 Snap(p.Win,"universal");
+                chapter.IsChecked=true;
+                Require(start.Content.ToString().Contains("章节") && smart.IsChecked==true,"Chapter selection is independent of route mode");
+                Snap(p.Win,"universal-chapter");
+                int selected=-1;
+                var picker=ChapterWindow(Enumerable.Range(1,12).Select(i=>$"第 {i} 章").ToArray(),i=>selected=i);
+                picker.Win.Owner=p.Win;
+                Hide(picker.Win);
+                var apply=(Button)picker.Win.FindName("ChooseChapter");
+                Require(!apply.IsEnabled,"Chapter picker must wait for an explicit choice");
+                ((RadioButton)picker.Win.FindName("Chapter2")).IsChecked=true;
+                Snap(picker.Win,"chapters");
+                Click(apply);
+                Require(selected==2,"Chapter picker index");
                 each.IsChecked=true;
+                Require(chapter.IsChecked==true && each.IsChecked==true,"Mode change must preserve the stop point");
+                end.IsChecked=true;
                 Require(smart.IsChecked==false && status.Text.Contains("每步手动") && status.Text.Contains("2-1"),
                     "Prompt at every choice without changing slot");
                 smart.IsChecked=true;
@@ -523,6 +549,7 @@ namespace SaveManager
                 Require(!selection.relock && selection.fields.SequenceEqual(new[]{"Image shore","Image night","Music voyage"}),"Filtered selection survives review");
             }
             TestPicker("");
+            TestGalleryRoutes(Hide, Snap);
             Capture("branch",BranchWindow(new RoutePrompt {kind="menu",number=2,pick=1,
                 question="风向变了，我们从哪边入港？",options=new[]{"西边的旧港","东边的灯塔"},
                 reasons=new[]{"west_pier · trail · 约 3 句剧情","east_pier · trail · 约 5 句剧情"},
@@ -891,7 +918,7 @@ namespace SaveManager
             Select(games[0]);
             var first = a;
             var other = games[1].Second;
-            StorePair(game.Key, first, other);
+            StorePair(game, first, other);
             Select(game);
             if (b != other || !Get<Border>("LocationPanel").IsVisible) throw new Exception("Version selection");
             prefs.Pairs[game.Key][1] += "_offline";
@@ -915,6 +942,49 @@ namespace SaveManager
             Pump(() => Avatar(0).Child is Image);
             if (!(((Image)Avatar(0).Child).Source is BitmapSource loaded) || loaded is BitmapImage)
                 throw new Exception("Preferred version's embedded icon not used");
+            // Simulate a 2.3 library whose old launch choice and directory pair belong to different seasons.
+            var appStore = games[0].First;
+            var main = games[0].Second;
+            string local = Path.Combine(tempRoot,"CloudLetters-S1-pc");
+            var empty = new Shelf { Key=main.Key, Where=new Location {
+                GameRoot=local, GameTitle="云海来信", Path=Path.Combine(local,"game","saves"),
+                Launchers=new[] { Path.Combine(local,"CloudLetters.exe") } } };
+            main.Where.GameTitle = "云海来信 Season 2";
+            prefs.Pairs[main.Key] = new[]{ appStore.Path, empty.Path };
+            var grouped = new Game { Key=main.Key, Name=main.Title, Shelves=new(){appStore,main,empty} };
+            games = SeasonViews.Expand(new[] { grouped });
+            var s1 = games.Single(g=>g.Season == 1);
+            var s2 = games.Single(g=>g.Season == 2);
+            if (SeasonViews.Restore(games,main.Key,prefs)!=s2 || AllShelves.Count()!=3)
+                throw new Exception("Legacy preference or duplicate shared store");
+            Get<Border>("Toast").Visibility = Visibility.Collapsed;
+            ChooseGame(s1);
+            Draw();
+            if (SeasonViews.Restore(games,main.Key,prefs)!=s1)
+                throw new Exception("Background scan displaced selected season");
+            if (a!=empty || b!=null || slots.Count!=0 || CurrentLauncher()?.Root!=local ||
+                Txt("LaunchLabel").Text!="启动游戏" || LaunchChoices().Count!=1 || prefs.Selected!=s1.PreferenceKey)
+                throw new Exception("Empty first season inherited the second season's settings");
+            Snap(Window,"season1");
+            Get<TextBox>("Search").Text="第二季";
+            if (firstResult!=s2 || Get<StackPanel>("Games").Children.Count!=1) throw new Exception("Season search");
+            ChooseGame(firstResult);
+            Get<TextBox>("Search").Clear();
+            Draw();
+            if (a!=main || b!=null || CurrentLauncher()?.Exe!=installation.Launchers[1] || slots.Count!=main.Files.Count)
+                throw new Exception("Season 2 launcher or saves");
+            Snap(Window,"season2");
+            StorePair(s2,main,appStore);
+            ChooseGame(s1);
+            StorePair(s1,appStore,main);
+            if (prefs.Pairs.ContainsKey(s1.PreferenceKey) || CurrentLauncher()?.Root!=local || b!=null)
+                throw new Exception("An unrelated comparison displaced the active season");
+            ChooseGame(s2);
+            games=SeasonViews.Expand(new[]{grouped});
+            Select(SeasonViews.Restore(games,prefs.Selected,prefs));
+            if (a!=main || b!=appStore || game.Season!=2 || CurrentLauncher()?.Root!=main.Where.GameRoot)
+                throw new Exception("Season selection and pairing lost on refresh");
+            Console.WriteLine("Separate season rows, launcher, search, manual comparison and refresh passed.");
             games.Clear();
             Select(null);
             Window.UpdateLayout();

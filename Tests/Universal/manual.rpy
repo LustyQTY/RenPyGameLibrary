@@ -32,6 +32,13 @@ screen harbor_signal():
     textbutton "Respond" action Jump("signal_received") align (.5,.5)
     timer 1.3 action Jump("signal_received")
 
+screen harbor_overlay():
+    textbutton "Inspect" action [SetVariable("lights", 9), Return("inspect")] align (.25, .35)
+
+screen harbor_deck():
+    textbutton "Exit" action Return("exit") align (.75, .65)
+    timer 1.3 action Return("deck")
+
 screen harbor_wait():
     text "Wait for the tide" align (.5,.5)
     timer 1.5 action Return(True)
@@ -70,6 +77,11 @@ label signal_received:
     hide screen harbor_signal
     $ checkpoints.append("signal")
     "We are underway again."
+    show screen harbor_overlay
+    call screen harbor_deck
+    hide screen harbor_overlay
+    $ checkpoints.append(_return)
+    "The entire deck was visible."
     menu:
         "West":
             jump west

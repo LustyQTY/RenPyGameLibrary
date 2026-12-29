@@ -90,6 +90,7 @@ namespace SaveManager
         Popup PickWindow(bool left)
         {
             var p = Dialog(left ? "切换目录 A" : "切换目录 B",770,600,
+                game.Season > 0 ? "各季可能共用系统存档。请核对来源和版本，切换对照目录不会切换启动程序。" :
                 "切换只会更改对照目录。跨版本时，请核对游戏名和路径。");
             NameScope.SetNameScope(p.Win,new NameScope());
             var search = Field("");
@@ -113,8 +114,9 @@ namespace SaveManager
             p.Win.RegisterName("PairClear",clear);
             var other = left ? b : a;
             var current = left ? a : b;
-            var ordered = ComparableShelves.Where(s => s != other && (other == null || other.Key == game.Key || s.Key == game.Key))
-                .OrderByDescending(s => s.Key == game.Key).ThenByDescending(s => s == current).ThenBy(s => s.Title);
+            var ordered = ComparableShelves.Where(s => s != other && (other == null || game.Owns(other) || game.Owns(s)))
+                .OrderByDescending(s => s.Key == game.Key).ThenByDescending(s => s == current)
+                .ThenByDescending(s => game.Season > 0 && s.Where.IsAppData).ThenBy(s => s.Title);
             var entries = new List<(Button Row, string Terms, bool Other)>();
             var heading = Space(Row(Text("其他目录",15,Ink,true),
                 Space(Text("新版更改了存档目录名时，可在这里选择",13,Muted),12)),t:12,b:10);
@@ -143,8 +145,8 @@ namespace SaveManager
                 var button = Button(label, () => {
                     p.Close();
                     if (current == s) return;
-                    if (left && other == null && s != a) StorePair(game.Key, s, a);
-                    else StorePair(game.Key, left ? s : a, left ? b : s);
+                    if (left && other == null && s != a) StorePair(game, s, a);
+                    else StorePair(game, left ? s : a, left ? b : s);
                     tab = 0;
                     Select(game);
                 });
@@ -179,13 +181,13 @@ namespace SaveManager
             Filter();
             search.TextChanged += (_,__) => Filter();
             var reset = Button("恢复默认配对", () => {
-                if (prefs.Pairs.TryGetValue(game.Key,out string[] previous))
+                if (prefs.Pairs.TryGetValue(game.PreferenceKey,out string[] previous))
                 {
-                    prefs.Pairs.Remove(game.Key);
+                    prefs.Pairs.Remove(game.PreferenceKey);
                     try { prefs.Save(config); }
                     catch (Exception ex)
                     {
-                        prefs.Pairs[game.Key] = previous;
+                        prefs.Pairs[game.PreferenceKey] = previous;
                         MessageBox.Show(p.Win,ex.Message,"未能恢复默认配对",MessageBoxButton.OK,MessageBoxImage.Warning);
                         return;
                     }
@@ -194,7 +196,7 @@ namespace SaveManager
                 Select(game);
                 Toast("已恢复默认配对，存档文件未改动。");
             },"Plain");
-            reset.IsEnabled = prefs.Pairs.ContainsKey(game.Key) || a != game.First || b != game.Second;
+            reset.IsEnabled = prefs.Pairs.ContainsKey(game.PreferenceKey) || a != game.First || b != game.Second;
             reset.ToolTip = reset.IsEnabled ? "忘记为本游戏手动选择的目录，恢复自动配对" : "当前已使用默认配对";
             ToolTipService.SetShowOnDisabled(reset,true);
             reset.HorizontalAlignment = HorizontalAlignment.Left;

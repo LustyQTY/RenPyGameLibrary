@@ -16,6 +16,7 @@ namespace SaveManager
         public string[] options {get;set;}
         public string[] reasons {get;set;}
         public int pick {get;set;}
+        public bool? suggested {get;set;}
         public int number {get;set;}
         public object[] at {get;set;}
         public string[][] aliases {get;set;}
@@ -38,6 +39,9 @@ namespace SaveManager
         public string version {get;set;}
         public string saveId {get;set;}
         public string stop {get;set;}
+        public string chapter {get;set;}
+        public string[] earned {get;set;}
+        public int earnedCount {get;set;}
         public bool local {get;set;}
         public bool custom {get;set;}
         public object[] at {get;set;}
@@ -57,6 +61,7 @@ namespace SaveManager
     internal sealed class GalleryReport
     {
         public GalleryEntry[] entries {get;set;}
+        public string version {get;set;}
         public string[] enabled {get;set;}
         internal bool relock;
         internal int changed;
@@ -121,7 +126,8 @@ namespace SaveManager
         static string Savedir(RouteWorkspace work) => Directory.CreateDirectory(Path.Combine(work.Root,"ProfileSaves")).FullName;
 
         static void Execute(RouteWorkspace work,RouteHost host,Action<string> progress,CancellationToken token,
-            string load=null,Func<RoutePrompt,string> ask=null,bool gallery=false,string profile=null,Action<ManualSession> manual=null, GuideSession guide=null)
+            string load=null,Func<RoutePrompt,string> ask=null,bool gallery=false,string profile=null,Action<ManualSession> manual=null, GuideSession guide=null,
+            Func<string[],int> pickChapter=null)
         {
             string folder=work.Game;
             var info=ProcessInfo(work.Root,folder,load,load!=null);
@@ -159,13 +165,27 @@ namespace SaveManager
                     string request=Path.Combine(folder,"request"+n+".json");
                     if (ask==null || !File.Exists(request)) continue;
                     var q=Read<RoutePrompt>(request);
+                    bool selectChapter=q?.kind=="chapter" && pickChapter!=null;
                     bool special=guide!=null && (q?.kind=="play" || q?.kind=="puzzle" || q?.kind=="cue");
                     if (q?.options==null || (q.options.Length<1 && q.kind!="play") || q.options.Length>250 || q.number<0 ||
-                        (!special && q.kind!="menu" && q.kind!="screen" && q.kind!="text") ||
+                        (!selectChapter && !special && q.kind!="menu" && q.kind!="screen" && q.kind!="text") ||
                         q.reasons==null || q.pick<0 || q.pick>=Math.Max(q.options.Length,1) || (!special && q.kind!="text" && q.options.Length!=q.reasons.Length))
                         throw new InvalidDataException("无效的选项数据。");
                     elapsed.Stop();
-                    string answer=guide==null ? ask(q) : guide.Resolve(q,ask,progress,token);
+                    string answer;
+                    if (selectChapter)
+                    {
+                        if (q.options.Any(s => s==null || !Regex.IsMatch(s,@"\A第 [1-9][0-9]{0,2} 章\z")) ||
+                            q.options.Distinct().Count()!=q.options.Length)
+                            throw new InvalidDataException("章节列表无效。");
+                        int selected=pickChapter(q.options);
+                        if (selected<0) throw new OperationCanceledException();
+                        if (selected>=q.options.Length) throw new InvalidDataException("所选章节无效。");
+                        answer=selected.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        pickChapter=null;
+                        progress("正在前往"+q.options[selected]+"末…");
+                    }
+                    else answer=guide==null ? ask(q) : guide.Resolve(q,ask,progress,token);
                     if (answer==null) throw new OperationCanceledException();
                     token.ThrowIfCancellationRequested();
                     elapsed.Start();
@@ -175,13 +195,14 @@ namespace SaveManager
                     Write(path+".new",new{answer=takeover ? "" : answer,takeover,guided=q.Guided,
                         hint=hint.Length<=230 ? hint : hint.Substring(0,230)+"…"});
                     File.Move(path+".new",path);
-                    if (!takeover && !q.Guided && q.kind!="cue") progress($"已处理 {q.number} 次选择，继续分析…");
+                    if (!selectChapter && !takeover && !q.Guided && q.kind!="cue") progress($"已处理 {q.number} 次选择，继续分析…");
                 }
 
                 token.ThrowIfCancellationRequested();
                 if (File.Exists(Path.Combine(folder,"failed.json")))
                 {
                     var problem=Read<RouteEnd>(Path.Combine(folder,"failed.json"));
+                    if (pickChapter!=null && problem.reason?.Contains("章节")==true) throw new IOException(problem.reason);
                     throw new IOException(problem.reason+"  "+string.Join(" · ",problem.at));
                 }
                 if (control.Active && !File.Exists(Path.Combine(folder,"end.json")))
@@ -222,14 +243,33 @@ namespace SaveManager
             using var work=new RouteWorkspace(install.Root,progress);
             Prepare(install.Root,work.Game,progress,cancel,host);
             string title="路线存档 · "+slot;
-            Write(Path.Combine(work.Game,"plan.json"),new {slot,title,each=choices.Each || guide!=null,guide=guide!=null});
+            string target=null;
+            bool chapters=choices.PickChapter!=null;
+            int Pick(string[] labels)
+            {
+                int index=choices.PickChapter(labels);
+                if (index>=0 && index<labels.Length) target=labels[index];
+                return index;
+            }
+            Write(Path.Combine(work.Game,"plan.json"),new {mode="observe",slot,title,each=choices.Each || guide!=null,guide=guide!=null,chapters});
+            string tracker=Script(work,"gallery",Layout.RouteGallery);
+            string chapterScript=chapters ? Script(work,"chapters",Layout.RouteChapters) : null;
             var planner=Script(work,"planner",Layout.RoutePlanner);
             var auto=Script(work,"auto",Layout.AutoRoute);
             string player=guide==null ? null : Script(work,"guide",Layout.GuidePlay);
-            progress("正在分析游戏选项并自动游玩…");
-            Execute(work,host,progress,cancel,ask:choices.Ask,manual:choices.Manual,guide:guide);
+            progress(chapters ? "正在读取游戏脚本，识别可选章节…" : "正在分析游戏选项并自动游玩…");
+            Execute(work,host,progress,cancel,ask:choices.Ask,manual:choices.Manual,guide:guide,
+                pickChapter:chapters ? Pick : null);
             var end=Read<RouteEnd>(Path.Combine(work.Game,"end.json"));
             if (end.at?.Length!=2 || string.IsNullOrEmpty(end.stop)) throw new IOException("未找到本路线的结束位置。");
+            if (chapters)
+            {
+                if (target==null || end.stop!="chapter" || end.chapter!=target)
+                    throw new IOException("未到达指定章节，未收藏存档。");
+                title=target+"末 · "+title;
+                Uninstall(chapterScript);
+            }
+            Uninstall(tracker);
             Uninstall(auto);
             if(player!=null) Uninstall(player);
             Uninstall(planner);
@@ -241,7 +281,7 @@ namespace SaveManager
             var entry=SaveReader.Read(file);
             if (entry.Error.Length!=0 || !entry.HasPreview || entry.SaveName!=title)
                 throw new InvalidDataException("存档或预览图未通过检查。"+entry.Error);
-            progress("已到达所选路线末尾，正在重启副本读档…");
+            progress("已到达"+(target==null ? "所选路线末尾" : target+"末")+"，正在重启副本读档…");
             var verify=Script(work,"verify",Layout.AutoVerify);
             Execute(work,host,progress,cancel,load:slot);
             Uninstall(verify);
@@ -256,8 +296,17 @@ namespace SaveManager
             shelf.Files.Add(Path.GetFileName(file),entry);
             string label=guide==null ? $"路线末尾 · {end.name} · {end.auto}/{end.count} 次自动选择 · {slot}" :
                 $"攻略路线 · {end.name} · 进度 {guide.Position}/{guide.Plan.Steps.Length} · {slot}";
+            if (target!=null) label=target+"末 · "+(guide==null ? $"自动选择 {end.auto}/{end.count} 次" :
+                $"攻略进度 {guide.Position}/{guide.Plan.Steps.Length}")+" · "+slot;
             cancel.ThrowIfCancellationRequested();
-            return archive.Create(shelf.Title,label.Length>80 ? label.Substring(0,80) : label,shelf,null,entry,generated:true);
+            string[] earned=end.earned;
+            if (earned==null || earned.Length>20000 || end.earnedCount<0 || end.earnedCount>earned.Length ||
+                earned.Any(f=>string.IsNullOrEmpty(f) || f.Length>1024 || f.Any(char.IsControl)) ||
+                earned.Distinct(StringComparer.Ordinal).Count()!=earned.Length || earned.Sum(f=>f.Length)>240000)
+                earned=null;
+            if (earned!=null && end.earnedCount>0) label+=" · 触发 "+end.earnedCount+" 项画廊";
+            return archive.Create(shelf.Title,label.Length>80 ? label.Substring(0,80) : label,shelf,null,entry,
+                generated:true,galleryFields:earned);
         }
 
         // The native process constructs the list from script conditions on each launch.
@@ -296,7 +345,7 @@ namespace SaveManager
                         !item.entries.SelectMany(e=>e.fields).OrderBy(f=>f,StringComparer.Ordinal).SequenceEqual(item.fields.OrderBy(f=>f,StringComparer.Ordinal)) ||
                         item.fields.Distinct().Count()!=item.count || item.enabled.Except(item.fields).Any())
                         throw new IOException("游戏返回的画廊列表不完整。");
-                    if (previous!=null && (item.saveId!=previous.saveId || item.local!=previous.local || item.custom ||
+                    if (previous!=null && (item.version!=previous.version || item.saveId!=previous.saveId || item.local!=previous.local || item.custom ||
                         !item.fields.SequenceEqual(previous.fields) || (!scan && (!expected.SetEquals(item.enabled) ||
                         previous.entries.Length!=item.entries.Length || previous.entries.Where((e,i)=>
                             e.kind!=item.entries[i].kind || e.name!=item.entries[i].name || !e.fields.SequenceEqual(item.entries[i].fields)).Any()))))

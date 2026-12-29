@@ -25,6 +25,7 @@ namespace SaveManager
     {
         public string Side, OriginalPath, Title, Version, SaveId, Cover;
         public bool Generated;
+        public string[] GalleryFields;
         public bool LocalOnly, CustomPath;
         public string GameRoot;
         public Dictionary<string,string> Files = new Dictionary<string,string>(Library.IgnoreCase);
@@ -102,7 +103,7 @@ namespace SaveManager
                 throw new IOException("存档列表发生变化，请刷新后再创建快照。" + shelf.Path);
         }
 
-        public Snapshot Create(string game, string label, Shelf left, Shelf right, SaveEntry favorite = null, bool generated = false)
+        public Snapshot Create(string game, string label, Shelf left, Shelf right, SaveEntry favorite = null, bool generated = false, string[] galleryFields = null)
         {
             if (string.IsNullOrWhiteSpace(label) || label.Length > 80) throw new ArgumentException("请输入不超过 80 字的名称。");
             var record = new Snapshot { Game = game, Label = label.Trim(), Id = Guid.NewGuid().ToString("N"),
@@ -117,6 +118,7 @@ namespace SaveManager
                     .OrderByDescending(f => f.Time).ToList();
                 if (entries.Count == 0) continue;
                 var part = new SnapshotPart { Side = shelf == left ? "A" : "B", Generated = generated,
+                    GalleryFields = generated ? galleryFields : null,
                     LocalOnly=shelf.LocalOnly, CustomPath=shelf.CustomPath, GameRoot=generated ? shelf.Where.GameRoot : null,
                     OriginalPath = generated ? "独立副本 · 已验证读档" : shelf.Path,
                     Title = shelf.Title, Version = shelf.Version, SaveId = shelf.Where.SaveId,

@@ -1,11 +1,11 @@
 #requires -Version 7.2
 param(
-    [ValidateSet('Sync','Reader','Discovery','Core','Snapshot','UI','Slots','Icons','EmptyTarget','Pages','SwapEngine','PairGuard','Occupied','Engine','Route','Install','Universal','Gallery','Manual','Guide')][string]$Test,
+    [ValidateSet('Sync','Reader','Discovery','Core','Snapshot','UI','Slots','Icons','EmptyTarget','Pages','SwapEngine','PairGuard','Occupied','Engine','Route','Install','Universal','Gallery','Manual','Guide','Chapter')][string]$Test,
     [string]$Output
 )
 $ErrorActionPreference = 'Stop'
 $day = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd')
-$work = Join-Path ([IO.Path]::GetTempPath()) "RenPyGameLibrary\v2.3\$day"
+$work = Join-Path ([IO.Path]::GetTempPath()) "RenPyGameLibrary\v2.5.0\$day"
 if ($Test) {
     # The dedicated desktop launcher already provides a unique temporary folder.
     if ($env:RENPY_QA_DESKTOP -match '^LibraryQA[a-f0-9]{32}$') { $work = [IO.Path]::GetTempPath() }
@@ -34,7 +34,7 @@ try {
         $sources = @($sources) + "$PSScriptRoot\Tests\TestDesktop.cs" + "$PSScriptRoot\Tests\$($Test)Tests.cs"
         if ($Test -in @("Core","Snapshot","UI","Slots","Pages","EmptyTarget","PairGuard","Occupied")) { $sources += "$PSScriptRoot\Tests\Fixtures.cs" }
         if ($Test -in @("UI","Engine")) { $sources += "$PSScriptRoot\Tests\DragTests.cs" }
-        if ($Test -eq "UI") { $sources += "$PSScriptRoot\Tests\FilterChecks.cs","$PSScriptRoot\Tests\SettingsChecks.cs","$PSScriptRoot\Tests\ArchiveChecks.cs" }
+        if ($Test -eq "UI") { $sources += "$PSScriptRoot\Tests\FilterChecks.cs","$PSScriptRoot\Tests\SettingsChecks.cs","$PSScriptRoot\Tests\ArchiveChecks.cs","$PSScriptRoot\Tests\GalleryRouteTests.cs" }
         if ($Test -eq "Guide") { $sources += "$PSScriptRoot\Tests\GuidePlanTests.cs" }
         $entry = "SaveManager.Verify"
         $bootstrap=if ($parts.ContainsKey([string]$Test)) { "" } else { "PdfResources.Register();" }
@@ -47,8 +47,8 @@ try {
     }
     $guideResources=$null
     $generated = '[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-        [assembly:System.Reflection.AssemblyVersion("2.3.0.0")]
-        [assembly:System.Reflection.AssemblyFileVersion("2.3.0.0")]
+        [assembly:System.Reflection.AssemblyVersion("2.5.0.0")]
+        [assembly:System.Reflection.AssemblyFileVersion("2.5.0.0")]
         [assembly:System.Reflection.AssemblyProduct("Ren\u2019Py 游戏库")]
         [assembly:System.Reflection.AssemblyTitle("Ren\u2019Py 游戏库")]' + $start
     if (!$parts.ContainsKey([string]$Test)) {

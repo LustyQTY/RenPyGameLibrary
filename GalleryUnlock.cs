@@ -136,14 +136,21 @@ namespace SaveManager
                 var roots=AllShelves.Where(s=>Library.IgnoreCase.Equals(s.Key,install.Shelf.Key))
                     .Select(s=>s.Where.GameRoot).Where(r=>r!=null).ToArray();
                 IProgress<string> progress = new Progress<string>(s=>{if (active==source) status.Text=s;});
-                GallerySelection ConfirmWrite(GalleryReport g,string[] paths) => p.Win.Dispatcher.Invoke<GallerySelection>(()=>{
-                    if (source.IsCancellationRequested) return null;
-                    GallerySelection selection=null;
-                    var review=GalleryPicker(g,paths,value=>selection=value);
-                    review.Win.Owner=p.Win;
-                    review.Show();
-                    return selection;
-                });
+                GallerySelection ConfirmWrite(GalleryReport g,string[] paths)
+                {
+                    // The optional archive lookup runs in the worker, not the UI thread.
+                    GalleryRoute[] routes=null;
+                    try { routes=GalleryRoute.Match(install,g,snapshots.List()); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                    return p.Win.Dispatcher.Invoke<GallerySelection>(()=>{
+                        if (source.IsCancellationRequested) return null;
+                        GallerySelection selection=null;
+                        var review=GalleryPicker(g,paths,value=>selection=value,routes);
+                        review.Win.Owner=p.Win;
+                        review.Show();
+                        return selection;
+                    });
+                }
                 try
                 {
                     var result=await Task.Run(()=>RouteEngine.ChangeGallery(install,appRoot,sync,roots,ConfirmWrite,progress.Report,source.Token));

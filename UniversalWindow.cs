@@ -15,7 +15,7 @@ namespace SaveManager
         {
             string version=install.Shelf.Where.Version;
             if (string.IsNullOrWhiteSpace(version)) version="版本未知";
-            var p=RouteDialog(install.Shelf.Title,version,"通用路线分析",790,680);
+            var p=RouteDialog(install.Shelf.Title,version,"通用路线分析",790,746);
             var flow=new StackPanel();
             flow.Children.Add(Text("如何推进剧情？",16,Ink,true));
             var options=Columns(-1,12,-1,12,-1);
@@ -47,12 +47,27 @@ namespace SaveManager
             guideRow.Children.Add(guideActions);
             guideRow.Children.Add(Space(guideLabel,r:10));
             flow.Children.Add(Space(guideRow,t:10));
+            var until=Columns(148,-1,12,-1);
+            KeyboardNavigation.SetTabNavigation(until,KeyboardNavigationMode.Once);
+            In(until,0,Text("剧情终点",16,Ink,true));
+            var gameEnd=Mode("游戏结束",false);
+            gameEnd.GroupName="Destination";
+            gameEnd.IsChecked=true;
+            var chapter=Mode("指定章节末尾",false);
+            chapter.GroupName="Destination";
+            p.Win.RegisterName("AutoEnd",gameEnd);
+            p.Win.RegisterName("AutoChapter",chapter);
+            In(until,1,gameEnd);
+            In(until,3,chapter);
+            flow.Children.Add(Space(until,t:16));
+            var stopHint=Paragraph("");
+            flow.Children.Add(Space(stopHint,t:8));
             p.List.Children.Add(Space(Surface(flow,16),r:5));
             var notes=new StackPanel();
-            notes.Children.Add(Text("会保存到哪里？",16,Ink,true));
-            notes.Children.Add(Space(Paragraph("从头游玩，尝试在路线结束前的最后一句对白存档。读档验证成功后放进「收藏与快照」，之后可以另选档位写入游戏。"),t:7));
+            notes.Children.Add(Text("生成之后",16,Ink,true));
+            notes.Children.Add(Space(Paragraph("通过读档验证后自动收藏。剧情可写入档位，回放可去「管理画廊」按路线勾选。"),t:7));
             notes.Children.Add(Space(Paragraph("遇到无法处理的互动时会暂停。请在游戏副本中完成操作，再点「继续自动跑」。",Ink),t:7));
-            notes.Children.Add(Space(Paragraph("提前结局也可能触发存档。隐藏条件可能影响判断，无法保证全局最优。",Warning),t:5));
+            notes.Children.Add(Space(Paragraph("隐藏条件可能影响判断，自动推荐无法保证全局最优。",Warning),t:5));
             p.List.Children.Add(Space(Surface(notes,16),t:12,r:5));
             RouteSource(p.List,install.Exe,"一份游戏副本的空间");
             var status=Paragraph("");
@@ -71,18 +86,22 @@ namespace SaveManager
                 string mode=guide ? "按攻略" : manual ? "每步手动" : "自动推荐";
                 description.Text=guide ? "按顺序匹配选项、谜底和小游戏操作。没有把握时暂停，由你选择或接管。" :
                     manual ? "遇到多个可选项时暂停，先看预计影响，再决定怎么走。" :
-                    "比较属性变化和风险。收益明确时自动选，分支互斥或难以判断时问你。也可以切换到「按攻略」导入文字攻略。";
+                    "优先避开提前结局，再比较能触发的画廊、好感等人物属性。分支互斥或判断不清时由你选。";
                 guideRow.Visibility=guide ? Visibility.Visible : Visibility.Collapsed;
                 clearGuide.Visibility=draft==null ? Visibility.Collapsed : Visibility.Visible;
                 editGuide.Content=draft==null ? "导入或粘贴攻略" : "查看与校对";
                 guideLabel.Text=draft==null ? "支持 TXT、MD、HTML、DOCX 和文字版 PDF" :
                     $"{draft.Plan.Steps.Length} 步   ·   {draft.Name}";
                 guideLabel.ToolTip=guideLabel.Text;
+                bool choose=chapter.IsChecked==true;
+                begin.Content=choose ? "读取章节并选择" : "开始生成";
+                stopHint.Text=choose ? "先从游戏副本识别章节，选好后再从头推进。若路线跳过该章，将停止生成。" :
+                    "从头推进，尝试在当前路线的最后一句对白存档。提前结局也可能触发存档。";
                 begin.IsEnabled=!guide || draft!=null;
                 RouteStatus(status,begin.IsEnabled ? $"{mode}   ·   收藏为手动档 {slot}，不会自动写入游戏" :
                     "请先导入攻略并核对步骤。",Muted);
             }
-            foreach(var option in new[]{smart,guided,each}) option.Checked+=(_,__)=>RefreshMode();
+            foreach(var option in new[]{smart,guided,each,gameEnd,chapter}) option.Checked+=(_,__)=>RefreshMode();
             editGuide.Click+=(_,__)=>{
                 var editor=GuideWindow(draft,value=>draft=value);
                 editor.Win.Owner=p.Win;
@@ -126,6 +145,16 @@ namespace SaveManager
                 var steps=plan==null ? null : GuideLabels(plan);
                 var choices=new RouteChoices {
                     Generic=true, Each=each.IsChecked==true, Guide=plan, GuideCursor=cursor,
+                    PickChapter=chapter.IsChecked==true ? labels=>p.Win.Dispatcher.Invoke(()=>{
+                        source.Token.ThrowIfCancellationRequested();
+                        if (active!=source || !p.Win.IsVisible) return -1;
+                        int selected=-1;
+                        var picker=ChapterWindow(labels,i=>selected=i);
+                        picker.Win.Owner=p.Win;
+                        RouteStatus(status,"请在列表中选择要保存的章节。",Accent);
+                        picker.Show();
+                        return selected;
+                    }) : null,
                     Manual=session=>p.Win.Dispatcher.Invoke(()=>{
                         if (active!=source || source.IsCancellationRequested || !p.Win.IsVisible) return;
                         if (ReferenceEquals(session,current)) return;
@@ -174,7 +203,7 @@ namespace SaveManager
                     active=null;writing=false;
                     close.Content=saved==null ? "取消" : "关闭";
                     close.IsEnabled=true;
-                    begin.Content="开始生成";
+                    begin.Content=chapter.IsChecked==true ? "读取章节并选择" : "开始生成";
                     begin.IsEnabled=flow.IsEnabled=saved==null;
                 }
             };
@@ -334,7 +363,7 @@ namespace SaveManager
                 return (detail,effects);
             }
             var evidence=q.reasons.Select(Evidence).ToArray();
-            bool hasSuggestion=!screen && evidence.Length>1 && evidence.Count(row=>row.effects==evidence[q.pick].effects)==1;
+            bool hasSuggestion=!screen && q.suggested!=false && evidence.Length>1 && evidence.Count(row=>row.effects==evidence[q.pick].effects)==1;
             for(int i=0;i<q.options.Length;i++)
             {
                 int choice=i;
@@ -362,7 +391,7 @@ namespace SaveManager
             ShowSource();
             p.Bottom.Children.Add(Space(Paragraph(screen ? "找不到所需按钮？点「在游戏中操作」。" :
                 q.reasons.Any(r=>r!=null && (r.StartsWith("本次已选") || r.StartsWith("本次尚未选择"))) ? "再次遇到此问题，已标明本次路线中的选择记录。" :
-                hasSuggestion ? "建议参考了提前结束的风险、属性变化和后续对白长度。" :
+                hasSuggestion ? "优先避开提前结局，再比较可识别的画廊和人物属性。" :
                 "未能区分各项收益，请按自己的偏好选择。"),r:8));
             return p;
         }

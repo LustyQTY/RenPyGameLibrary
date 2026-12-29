@@ -152,12 +152,13 @@ namespace SaveManager
             return info;
         }
 
-        static void Run(string root,string game,string slot,bool verify,Action<string> progress,CancellationToken cancel)
+        static void Run(string root,string game,string slot,bool verify,Action<string> progress,CancellationToken cancel,int chapter)
         {
             var info=ProcessInfo(root,game,slot,verify);
 
             cancel.ThrowIfCancellationRequested();
-            progress(verify ? "正在重新启动副本，验证读档和剧情状态…" : "正在从开场问答自动游玩…");
+            progress(verify ? "正在重新启动副本，验证读档和剧情状态…" : chapter == 0 ?
+                "正在从开场问答自动游玩…" : $"正在从开场自动游玩到第 {chapter} 章末…");
             var timer = Stopwatch.StartNew();
             using var child = Process.Start(info) ?? throw new IOException("无法启动独立副本。");
             using var job = RouteJob.Track(child);
@@ -179,7 +180,7 @@ namespace SaveManager
                         int n = 0;
                         while (reader.ReadLine() is string line)
                             if (line.Contains("\"stage\": \"menu\"")) n++;
-                        if (n > count) progress($"已完成 {count = n} / 33 次菜单选择…");
+                        if (n > count) progress($"已完成 {count = n} / {(chapter == 1 ? 21 : 33)} 次菜单选择…");
                     }
                     catch (IOException) { }
                 }
@@ -188,7 +189,8 @@ namespace SaveManager
                 if (child.ExitCode != 0 || last == null ||
                     !new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(last).TryGetValue("stage",out object stage) ||
                     (string)stage != (verify ? "verified" : "saved"))
-                    throw new IOException(verify ? "无法验证独立读档、姓名或分支状态，未收藏。" : "实际菜单或结尾与路线不符，未收藏。");
+                    throw new IOException(verify ? "无法验证独立读档、姓名或分支状态，未收藏。" :
+                        chapter != 0 ? $"未能确认第 {chapter} 章的结束位置，未收藏。" : "实际菜单或结尾与路线不符，未收藏。");
             }
             finally
             {
@@ -231,14 +233,14 @@ namespace SaveManager
             File.WriteAllText(Path.Combine(game,"plan.json"),plan,utf8);
             string play = Path.Combine(game,"game","zz_route_play.rpy");
             File.WriteAllText(play,Layout.RoutePlay,utf8);
-            Run(root,game,slot,false,progress,cancel);
+            Run(root,game,slot,false,progress,cancel,choices.Chapter);
             var entry = Inspect(game,root,slot,title);
 
             // Remove both source and compiled automation before starting a fresh native load.
             File.Delete(play);
             File.Delete(play+"c");
             File.WriteAllText(Path.Combine(game,"game","zz_route_verify.rpy"),Layout.RouteVerify,utf8);
-            Run(root,game,slot,true,progress,cancel);
+            Run(root,game,slot,true,progress,cancel,choices.Chapter);
             if (Inspect(game,root,slot,title).Hash != entry.Hash || Check(install) != null)
                 throw new IOException("验证期间游戏或存档已变化，请刷新后重试。");
             Uninstall(Path.Combine(game,"game","zz_route_verify.rpy"));

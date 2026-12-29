@@ -397,7 +397,7 @@ init 1500 python hide:
                 else:
                     setattr(data,name,int(enable) if type(value) is int else enable)
         def run():
-            result=dict(saveId=engine.config.save_directory or "",local=local,custom=custom,count=0,fields=[],enabled=[],entries=[],verified=False,reason="")
+            result=dict(version=engine.config.version or "",saveId=engine.config.save_directory or "",local=local,custom=custom,count=0,fields=[],enabled=[],entries=[],verified=False,reason="")
             status=0
             try:
                 with open(os.path.join(root,"plan.json"),"rb") as reader:
@@ -447,5 +447,26 @@ init 1500 python hide:
             with open(os.path.join(root,"gallery.json"),"wb") as output:
                 output.write(json.dumps(result,ensure_ascii=True).encode("ascii"))
             api.quit(status=status)
-        engine.config.start_callbacks.insert(0,run)
+        # In a generated route the engine has a fresh, private profile. Observe
+        # complete gallery requirements without running the editing path.
+        def observe():
+            try:
+                entries,keys=discover()
+                if not keys or len(keys)>20000: return
+                def complete(entry):
+                    return native.all(active(data,f) for f in entry["fields"])
+                pending=[e for e in entries if not complete(e)]
+                engine._library_album=dict((f,e["name"]) for e in entries for f in e["fields"])
+                def reached():
+                    earned=[e for e in pending if complete(e)]
+                    fields=sorted(f for e in earned for f in e["fields"])
+                    if native.sum(len(f) for f in fields)>240000: return None,0
+                    return fields,len(earned)
+                engine._library_earned=reached
+            except Exception:
+                # Custom gallery formats must not prevent ordinary play.
+                pass
+        with open(os.path.join(root,"plan.json"),"rb") as reader:
+            mode=json.loads(reader.read().decode("utf-8").lstrip(u"\ufeff")).get("mode")
+        engine.config.start_callbacks.insert(0,observe if mode=="observe" else run)
     install_gallery_helper()

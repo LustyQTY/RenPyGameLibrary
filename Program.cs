@@ -158,6 +158,7 @@ namespace SaveManager
                 ShowLocations(showLocationDetails);
             };
             Btn("CheckLocations").Click += (_, __) => {
+                if (game?.Season > 0 && b == null) { Pick(false); return; }
                 showLocationDetails = true;
                 ShowLocations(true);
             };
@@ -212,6 +213,7 @@ namespace SaveManager
         {
             Get<Border>("LocationPanel").Visibility = Show(open);
             Btn("CheckLocations").Visibility = Show(!open && slots.Count == 0);
+            Btn("CheckLocations").Content = game?.Season > 0 && b == null ? "选择对照目录" : "查看存档位置";
             Txt("LocationArrow").Text = open ? "\uE70E" : "\uE70D";
             Btn("Locations").Background = open ? Paint(Lilac) : Brushes.Transparent;
         }
@@ -277,7 +279,7 @@ namespace SaveManager
             try
             {
                 var token = scanning.Token;
-                string key = game?.Key ?? prefs.Selected;
+                string key = game?.PreferenceKey ?? prefs.Selected;
                 var extra = prefs.Roots.Concat(discovered).Distinct(Library.IgnoreCase).ToArray();
                 void Progress(string p) => Window.Dispatcher.BeginInvoke(new Action(() => {
                     if (!token.IsCancellationRequested && scanning != null) Txt("BusyDetail").Text = p;
@@ -285,7 +287,7 @@ namespace SaveManager
                 var result = await Task.Run(() => {
                     var roots = defaultRoots().Concat(extra);
                     var locations = Discovery.Find(appRoot, roots, all, token, Progress, extra);
-                    return Library.Read(locations, appRoot, token, Progress);
+                    return SeasonViews.Expand(Library.Read(locations, appRoot, token, Progress));
                 }, token);
                 token.ThrowIfCancellationRequested();
                 games = result;
@@ -297,7 +299,7 @@ namespace SaveManager
                     Remember();
                     Toast(ScanSummary());
                 }
-                var next = games.FirstOrDefault(g => Library.IgnoreCase.Equals(g.Key, key));
+                var next = SeasonViews.Restore(games, key, prefs);
                 if (added != null)
                 {
                     string prefix = added.TrimEnd('\\') + "\\";
@@ -306,18 +308,18 @@ namespace SaveManager
                     if (found.Count == 0) Toast("此目录下未发现 Ren’Py 游戏或存档。可选择游戏根目录或含 .save 的文件夹。");
                     else if (selectA != null && next != null && found.Count == 1)
                     {
-                        StorePair(next.Key, selectA.Value ? found[0] : a, selectA.Value ? b ?? a : found[0]);
+                        StorePair(next, selectA.Value ? found[0] : a, selectA.Value ? b ?? a : found[0]);
                     }
                     else if (selectA == null)
                     {
                         next = games.First(g => g.Shelves.Contains(found[0]));
                         if (found.Count == 1 && next.Shelves.Count > 1 && found[0] != next.First)
-                            StorePair(next.Key, next.First, found[0]);
+                            StorePair(next, next.First, found[0]);
                     }
                     else Toast("已添加多个位置，请再选择要对照的目录。");
                 }
                 Select(next ?? games.FirstOrDefault(g => g.Differences > 0) ?? games.FirstOrDefault());
-                if (added != null && game != null) { prefs.Selected = game.Key; Remember(); }
+                if (added != null && game != null) { prefs.Selected = game.PreferenceKey; Remember(); }
             }
             catch (OperationCanceledException) { Toast("已取消扫描，保留上次结果。"); }
             catch (Exception e) { Error(e); }
@@ -330,7 +332,7 @@ namespace SaveManager
             }
         }
 
-        IEnumerable<Shelf> AllShelves => games.SelectMany(g => g.Shelves);
+        IEnumerable<Shelf> AllShelves => games.SelectMany(g => g.Shelves).Distinct();
         IEnumerable<Shelf> ComparableShelves => AllShelves.SelectMany(s => s.Mirror == null ?
             new[]{s} : new[]{s,s.Mirror});
         void AddRoot(string path)
@@ -358,39 +360,39 @@ namespace SaveManager
             catch (Exception ex) { Error(ex); }
         }
 
-        void StorePair(string key, Shelf left, Shelf right)
+        void StorePair(Game owner, Shelf left, Shelf right)
         {
             if (left == null || right == null || Library.IgnoreCase.Equals(left.Path, right.Path))
             {
                 Toast("请选择两个不同的存档位置。");
                 return;
             }
-            if (!Library.IgnoreCase.Equals(left.Key,key) && !Library.IgnoreCase.Equals(right.Key,key))
+            if (!owner.Owns(left) && !owner.Owns(right))
             {
-                Toast("请保留当前游戏的一个位置，或先从左侧选择目标游戏。");
+                Toast(owner.Season > 0 ? "请保留本季的游戏目录，再选择另一处存档。" :
+                    "请保留当前游戏的一个位置，或先从左侧选择目标游戏。");
                 return;
             }
-            prefs.Pairs[key] = new[] { left.Path, right.Path };
+            prefs.Pairs[owner.PreferenceKey] = new[] { left.Path, right.Path };
             Remember();
         }
 
         void Select(Game value)
         {
-            bool refreshed = game != null && value != game && Library.IgnoreCase.Equals(game.Key,value?.Key);
+            bool refreshed = game != null && value != game && Library.IgnoreCase.Equals(game.PreferenceKey,value?.PreferenceKey);
             string[] previous = refreshed && a != null && b != null ? new[] { a.Path, b.Path } : null;
             CancelSlotDrag();
-            if (game?.Key != value?.Key) { tab = 0; category = 0; manualPage = 1; }
+            if (game?.PreferenceKey != value?.PreferenceKey) { tab = 0; category = 0; manualPage = 1; }
             game = value;
             if (game == null) { DrawGames(); return; }
             a = game.First;
             b = game.Second;
-            if (!prefs.Pairs.TryGetValue(game.Key, out var pair)) pair = previous;
+            if (!prefs.Pairs.TryGetValue(game.PreferenceKey, out var pair)) pair = previous;
             if (pair?.Length == 2)
             {
                 var x = ComparableShelves.FirstOrDefault(s => Library.IgnoreCase.Equals(s.Path, pair[0]));
                 var y = ComparableShelves.FirstOrDefault(s => Library.IgnoreCase.Equals(s.Path, pair[1]));
-                if (x != null && y != null && x != y && (Library.IgnoreCase.Equals(x.Key,game.Key) ||
-                    Library.IgnoreCase.Equals(y.Key,game.Key))) { a = x; b = y; }
+                if (x != null && y != null && x != y && (game.Owns(x) || game.Owns(y))) { a = x; b = y; }
                 else
                 {
                     b = null;
@@ -410,14 +412,16 @@ namespace SaveManager
             bool incomplete = a.Problem != null || b?.Problem != null;
             string warning = incomplete ? "读取不完整" : extra ? "sync 有独立进度" :
                 b != null && a.Key != b.Key ? "跨目录对照" : null;
+            if (game.Season > 0 && warning == null && b != null)
+                warning = "跨季请核对";
             string recent = slots.Count > 0 ? "最近保存  " + Date(slots.Max(s => s.Best.Time)) : "暂无存档";
-            Txt("LocationLabel").Text = b == null ? "存档位置 · 单目录" : "存档位置";
+            Txt("LocationLabel").Text = b != null ? "存档位置" : game.Season > 0 ? "本季游戏目录" : "存档位置 · 单目录";
             Btn("Locations").Foreground = Paint(warning != null ? Warning : "Secondary");
             Btn("Locations").ToolTip = "查看或切换存档位置\nA  " + a.Caption + "\n" + a.Path +
                 (b != null ? "\nB  " + b.Caption + "\n" + b.Path : "\nB  未选择对照目录");
             Txt("Subtitle").Text = (warning == null ? "" : warning + "   ·   ") + recent;
             Txt("Subtitle").ToolTip = Txt("Subtitle").Text + (extra ? "\n展开存档位置，点击目录 A 或 B，选择「引擎 sync」可对照额外进度。" : "");
-            ShowLocations(showLocationDetails || incomplete || b != null && a.Key != b.Key);
+            ShowLocations(showLocationDetails || incomplete || b != null && (a.Key != b.Key || game.Season > 0));
             DrawLocation("ABox", a, true);
             DrawLocation("BBox", b, false);
             Btn("Snapshot").IsEnabled = slots.Count > 0 && a.Problem == null && b?.Problem == null;

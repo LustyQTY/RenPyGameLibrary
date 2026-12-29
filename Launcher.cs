@@ -97,11 +97,21 @@ namespace SaveManager
             }
         }
 
-        List<GameLaunch> LaunchChoices() => GameLaunch.Choices(game.Shelves.Concat(new[] {a,b}));
+        List<GameLaunch> LaunchChoices() => GameLaunch.Choices(game.Season > 0 ? game.Shelves :
+            game.Shelves.Concat(new[] {a,b}));
+
+        string SavedLauncher(Game item)
+        {
+            if (prefs.Launchers.TryGetValue(item.PreferenceKey,out string saved)) return saved;
+            // Only adopt the old group preference when the EXE belongs to this season.
+            if (item.Season > 0 && prefs.Launchers.TryGetValue(item.Key,out var legacy) &&
+                item.Shelves.Any(s => s.Where.Launchers.Contains(legacy,Library.IgnoreCase))) return legacy;
+            return null;
+        }
         GameLaunch CurrentLauncher()
         {
             var list = LaunchChoices();
-            prefs.Launchers.TryGetValue(game.Key,out string saved);
+            string saved = SavedLauncher(game);
             // A manually linked location for another game ID is opt-in.
             if (string.IsNullOrEmpty(saved)) list = list.Where(x => Library.IgnoreCase.Equals(x.Shelf.Key,game.Key)).ToList();
             return GameLaunch.Best(list,saved);
@@ -199,10 +209,10 @@ namespace SaveManager
             try
             {
                 using var process = item.Start();
-                prefs.Launchers[game.Key] = item.Exe;
+                prefs.Launchers[game.PreferenceKey] = item.Exe;
                 gameIcons.Remove(game);
                 DrawGames();
-                prefs.Selected = game.Key;
+                prefs.Selected = game.PreferenceKey;
                 Remember();
                 ShowLauncher();
                 Toast("已启动 " + item.Name);
